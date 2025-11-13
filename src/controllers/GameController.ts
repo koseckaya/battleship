@@ -1,21 +1,12 @@
-import {
-  CommandType,
-  User,
-  RegResponse,
-  CustomWebSocket,
-  ErrorMsg,
-  CommandHandler,
-} from '../types/index';
+import { CommandType, User, CustomWebSocket, CommandHandler } from '../types/index';
 import { UsersStore } from '../models/UsersStore';
-import { checkPassword } from '../helpers/passwords';
-import { sendResponse } from '../helpers/helpers';
 import { RoomStore } from '../models/RoomStore';
-import { v4 as uuidv4 } from 'uuid';
 import { GameStore } from '../models/GameStore';
 import { RegistrationHandler } from './handlers/RegistrationHandler';
 import { CreateRoomHandler } from './handlers/CreateRoomHandler';
 import { AddUserToRoomHandler } from './handlers/AddUserToRoomHandler';
 import { AddShipsHandler } from './handlers/AddShipsHandler';
+import { AttackHandler } from './handlers/AttackHandler';
 
 class GameController {
   private static instance: GameController;
@@ -23,7 +14,6 @@ class GameController {
   private readonly roomStore = RoomStore.getInstance();
   private readonly gameStore = GameStore.getInstance();
   private readonly handlers: Partial<Record<CommandType, CommandHandler>> = {};
-
   private constructor() {
     this.handlers[CommandType.REG] = new RegistrationHandler(this.usersStore);
     this.handlers[CommandType.CREATE_ROOM] = new CreateRoomHandler(this.usersStore, this.roomStore);
@@ -33,6 +23,7 @@ class GameController {
       this.gameStore
     );
     this.handlers[CommandType.ADD_SHIPS] = new AddShipsHandler(this.gameStore);
+    this.handlers[CommandType.ATTACK] = new AttackHandler(this.gameStore, this.usersStore);
   }
 
   public static getInstance(): GameController {
@@ -41,7 +32,6 @@ class GameController {
     }
     return GameController.instance;
   }
-
   public handleCommand(ws: CustomWebSocket, command: CommandType, data: any, userId: string): void {
     const handler = this.handlers[command];
     if (handler) {
@@ -59,7 +49,6 @@ class GameController {
       console.log(`No handler for command ${command}`);
     }
   }
-
   public handleDisconnect(userId: string): void {
     const user = this.usersStore.getUserById(userId);
     if (user) {
@@ -68,5 +57,4 @@ class GameController {
     }
   }
 }
-
 export const gameController = GameController.getInstance();
