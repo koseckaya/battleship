@@ -1,12 +1,39 @@
-import { CommandType, User, RegResponse, CustomWebSocket, ErrorMsg } from '../types/types';
-import { UsersStore } from '../models/Users';
+import {
+  CommandType,
+  User,
+  RegResponse,
+  CustomWebSocket,
+  ErrorMsg,
+  CommandHandler,
+} from '../types/index';
+import { UsersStore } from '../models/UsersStore';
 import { checkPassword } from '../helpers/passwords';
 import { sendResponse } from '../helpers/helpers';
+import { RoomStore } from '../models/RoomStore';
+import { v4 as uuidv4 } from 'uuid';
+import { GameStore } from '../models/GameStore';
+import { RegistrationHandler } from './handlers/RegistrationHandler';
+import { CreateRoomHandler } from './handlers/CreateRoomHandler';
+import { AddUserToRoomHandler } from './handlers/AddUserToRoomHandler';
+import { AddShipsHandler } from './handlers/AddShipsHandler';
 
 class GameController {
   private static instance: GameController;
-  private readonly usersStore = new UsersStore();
-  private readonly rooms: Map<string, any> = new Map();
+  private readonly usersStore = UsersStore.getInstance();
+  private readonly roomStore = RoomStore.getInstance();
+  private readonly gameStore = GameStore.getInstance();
+  private readonly handlers: Partial<Record<CommandType, CommandHandler>> = {};
+
+  private constructor() {
+    this.handlers[CommandType.REG] = new RegistrationHandler(this.usersStore);
+    this.handlers[CommandType.CREATE_ROOM] = new CreateRoomHandler(this.usersStore, this.roomStore);
+    this.handlers[CommandType.ADD_USER_TO_ROOM] = new AddUserToRoomHandler(
+      this.usersStore,
+      this.roomStore,
+      this.gameStore
+    );
+    this.handlers[CommandType.ADD_SHIPS] = new AddShipsHandler(this.gameStore);
+  }
 
   public static getInstance(): GameController {
     if (!GameController.instance) {
@@ -16,14 +43,20 @@ class GameController {
   }
 
   public handleCommand(ws: CustomWebSocket, command: CommandType, data: any, userId: string): void {
-    switch (command) {
-      case CommandType.REG:
-        this.handleRegistration(ws, data, userId);
-        break;
-
-      default:
-        console.log(`Don't have handler for ${command} command`);
-        break;
+    const handler = this.handlers[command];
+    if (handler) {
+      try {
+        const result = handler.handle(ws, data, userId);
+        if (result instanceof Promise) {
+          result.catch((error) => {
+            console.error(`Error while processing command ${command} for user ${userId}:`, error);
+          });
+        }
+      } catch (error) {
+        console.error(`Error when processing command ${command} for user ${userId}:`, error);
+      }
+    } else {
+      console.log(`No handler for command ${command}`);
     }
   }
 
@@ -33,73 +66,6 @@ class GameController {
       this.usersStore.updateUser(userId, { ...user, isLoggedIn: false });
       console.log(`User ${user.name} (${userId}) disconnected`);
     }
-  }
-
-  private async handleRegistration(ws: CustomWebSocket, data: any, userId: string): Promise<void> {
-    const { name, password } = data;
-    const errorMsg: ErrorMsg = {
-      error: false,
-      errorText: '',
-    };
-    const user = this.usersStore.getUserByName(name);
-
-    if (!user) {
-      const newUser = await this.usersStore.addUser(name, password, userId);
-      console.log(`New user registered: ${newUser}`);
-      const response: RegResponse = {
-        type: CommandType.REG,
-        data: JSON.stringify({
-          ...newUser,
-          ...errorMsg,
-        }),
-        id: 0,
-      };
-
-      sendResponse(ws, response);
-      return;
-    }
-
-    const isPasswordCorrect = await checkPassword(password, user.hash);
-
-    if (isPasswordCorrect && !user.isLoggedIn) {
-      const updatedUser = this.usersStore.updateUser(user.index, {
-        ...user,
-        index: userId,
-        isLoggedIn: true,
-      });
-
-      const response: RegResponse = {
-        type: CommandType.REG,
-        data: JSON.stringify({
-          ...updatedUser,
-          ...errorMsg,
-        }),
-        id: 0,
-      };
-
-      sendResponse(ws, response);
-      return;
-    }
-
-    errorMsg.error = true;
-
-    if (isPasswordCorrect && this.usersStore.isAlreadyLogin(user.name)) {
-      errorMsg.errorText = 'User already exists';
-    }
-
-    if (!isPasswordCorrect) {
-      errorMsg.errorText = 'Incorrect password';
-    }
-
-    const response: RegResponse = {
-      type: CommandType.REG,
-      data: JSON.stringify({
-        ...errorMsg,
-      }),
-      id: 0,
-    };
-
-    sendResponse(ws, response);
   }
 }
 
