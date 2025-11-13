@@ -1,7 +1,6 @@
 import { v4 as uuidv4 } from 'uuid';
 import { Room } from './Room';
 import { User } from '../types/index';
-
 export class RoomStore {
   private static instance: RoomStore;
   private rooms: Room[] = [];
@@ -12,10 +11,10 @@ export class RoomStore {
     }
     return RoomStore.instance;
   }
-  public createRoom(creator: User): Room {
+
+  public createRoom(): Room {
     const roomId = uuidv4();
     const room = new Room(roomId);
-    room.addPlayer(creator);
     this.rooms.push(room);
     return room;
   }
@@ -36,9 +35,11 @@ export class RoomStore {
   public getAvailableRooms(): Room[] {
     return this.rooms.filter((room) => !room.isFull());
   }
-  public getRoomByUserId(userId: string): Room | null {
+
+  public getRoomByUserId(connectionId: string): Room | null {
     return (
-      this.rooms.find((room) => room.players.some((player) => player.index === userId)) || null
+      this.rooms.find((room) => room.players.some((player) => player.index === connectionId)) ||
+      null
     );
   }
 }
